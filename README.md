@@ -1,263 +1,72 @@
-# Information Diffusion to Price Action Model
+# Information Diffusion into Prices: An FOMC Event Study
 
-## 1. Overview
+**Question:** After an FOMC announcement, do mega-cap stock prices absorb the news immediately, or is there a measurable drift over the following minutes — evidence of slow information diffusion?
 
-This project investigates how publicly released information is incorporated into asset prices and whether the market response differs depending on the nature of the information event.
+**Headline finding:** At 30-second resolution in mega-caps, I find **no evidence of slow diffusion**. Average cumulative abnormal returns (CARs) at every horizon from 1 to 120 minutes are indistinguishable from matched non-event periods (|z| ≲ 0.31 across all horizons and both adjustment methods). Whatever the market does with FOMC news, it appears to do it faster than this design can resolve — or the announcements in this sample contained too little surprise to move prices beyond normal afternoon noise. Distinguishing those two explanations is the main open item (see Limitations).
 
-The core approach is an **event-study framework** based on Cumulative Abnormal Returns (CAR). For each information event, the model estimates the expected relationship between the individual security and the broader market, calculates abnormal returns around the event, and compares the resulting event CAR with CARs observed during non-event periods.
-
-The analysis is performed using two measures of abnormal returns:
-
-1. **Market-adjusted returns**
-2. **Beta-adjusted returns**
-
-The resulting CAR paths are then analyzed both at the individual-event level and in aggregate across different categories of events, such as FOMC **rate hikes, holds, and cuts**.
+![Event study](https://img.shields.io/badge/method-event%20study-blue) ![Data](https://img.shields.io/badge/data-30s%20intraday%20bars-informational) ![Status](https://img.shields.io/badge/status-exploratory%2C%20null%20result-lightgrey)
 
 ---
 
-## 2. Model Structure
+## Key findings
 
-The overall workflow consists of the following stages:
+- **Clean null result.** Across 15 usable FOMC events (Nov 2024 – Sep 2026), 8 mega-cap stocks, and horizons of 1–120 minutes, event CARs sit well inside the non-event distribution under both mean-adjusted and beta-adjusted definitions. No horizon, direction category, or adjustment method produces a signal distinguishable from ordinary non-event afternoons.
+- **The null is informative about design, not just markets.** With ~15 events, mostly holds, and no measure of how *surprising* each decision was relative to expectations, this design has limited power to detect diffusion even if it exists. The honest conclusion is "no evidence at this resolution and sample size," not "markets are instantaneously efficient."
+- **Beta estimates at intraday frequency are noisy.** 1-minute afternoon betas ranged widely (e.g. JNJ near 0, NVDA up to ~2.4 across events), which is itself a useful lesson: beta-adjusted CAR inherits that estimation noise, one reason I report both adjustment methods side by side.
 
-1. Identify an information event and its timestamp.
-2. Construct a pre-event estimation window.
-3. Estimate the stock's market beta.
-4. Calculate abnormal returns around the event.
-5. Calculate Cumulative Abnormal Returns (CAR).
-6. Construct a non-event CAR benchmark.
-7. Compare event and non-event CAR paths.
-8. Aggregate CARs across similar event types.
-9. Analyze the resulting price-response patterns.
+## What I built
 
----
+An intraday event-study pipeline in a single analysis notebook (`standardized_fixed.ipynb`):
 
-## 3. Beta Calculation
+| Component | Detail |
+|---|---|
+| Events | 16 FOMC announcements, Nov 2024 – Sep 2026 (15 usable after data checks) |
+| Universe | 8 mega-caps (AAPL, MSFT, NVDA, TSLA, JNJ, JPM, WMT, XOM) + SPX500 benchmark |
+| Data | 30-second bars around the 14:00 ET announcement |
+| Horizons | CAR at 1, 5, 10, 15, 30, 60, 90, 120 minutes |
+| Abnormal returns | (a) Mean-adjusted: pre-event mean/σ from −30 to −5 min the same day. (b) Beta-adjusted: $AR_{i,t} = R_{i,t} - \beta_i R_{m,t}$ |
+| Beta estimation | Per stock–event pair, from 1-minute afternoon (13:00–16:00 ET) returns over the prior ~30 **calendar** days |
+| Benchmark | Non-event null: same clock-time windows on prior non-event days |
+| Aggregation | CAR paths averaged by realized decision direction (hike / hold / cut), plotted against the null band |
 
-Before calculating beta-adjusted abnormal returns, a beta is estimated separately for each stock-event pair.
+$$CAR_{[0,h]} = \sum_{t=1}^{h} AR_t$$
 
-The beta calculation is implemented through the `beta_calculation` function.
+## Validation & design choices
 
-### 3.1 Estimation Window
+Choices I made deliberately, because they're where event studies usually go wrong:
 
-For each event, the model uses **30 trading days of data preceding the event** to estimate the stock's relationship with the market.
+- **No lookahead in beta estimation.** Betas use only data strictly before each event, and other FOMC event days inside the estimation window are excluded so a previous announcement can't contaminate the "normal" relationship.
+- **A non-event null, not just a zero line.** A nonzero CAR means nothing on its own; the question is whether event windows look different from comparable non-event windows at the same time of day. The null is built from the same clock time on prior non-event days to control for intraday seasonality.
+- **Two abnormal-return definitions.** Mean-adjusted and beta-adjusted CARs have different failure modes (same-day mean is noisy; intraday beta is noisy). Agreement between them is more convincing than either alone — here they agree on "nothing distinguishable from null."
+- **Data-quality checks surfaced, not hidden.** One event (2026-06-17) was dropped for all stocks due to missing data; the notebook reports skips rather than silently proceeding.
 
-The estimation window is designed to represent the normal relationship between the security and the market before the information event occurs.
+## Limitations & what I'd do next
 
-An exclusion rule is applied when necessary to prevent contamination of the estimation window by another event. In particular, if a previous event falls within the relevant lookback period, that period can be excluded from the beta estimation so that the estimated beta is not influenced by another information shock.
+I know where this study is weak. In rough order of how much each issue matters:
 
-### 3.2 Beta Estimation
+1. **No surprise variable.** FOMC decisions are largely anticipated; grouping by realized hike/hold/cut without an expectations measure (e.g. fed funds futures-implied change) is weak identification. *Next: build the surprise series and regress CAR on surprise, not direction.*
+2. **Inference is conservative to a fault.** The summary compares the *mean* CAR across events to the distribution of *individual* non-event days, and the z-score isn't scaled by √n — so the band is too wide and would hide a real effect. *Next: bootstrap/permutation null distribution of means, clustered by event, with CIs and multiple-testing awareness across horizons.*
+3. **Small, unbalanced sample.** ~15 events, mostly holds; after correcting a classification bug (the first event, a 25bp cut, is currently labeled "hold"), the hike category has n=1. *Next: longer history — daily-frequency FOMC sample or an earnings-announcement universe — beats adding horizons.*
+4. **Confounds in the window.** Horizons out to 120 minutes run through the 14:30 ET press conference, and the event window currently includes the final pre-announcement bar. *Next: align windows to (t₀, t₀+h] and treat statement vs. press conference as separate events.*
+5. **"Speed" is described, not measured.** CAR snapshots at 8 horizons don't estimate a diffusion half-life or time-to-peak. *Next: fit an explicit decay/response curve if a signal emerges with the surprise variable.*
+6. **Universe and data caveats.** 8 hand-picked mega-caps (survivorship-flavored, and the most liquid names are where slow diffusion is least likely); SPX500 series has zero volume, suggesting a CFD/broker feed; split/dividend adjustment unverified. Volume and latency analysis are **not** in the main notebook, despite earlier drafts of this README implying otherwise.
 
-The model uses returns from:
+## Repo guide
 
-- The individual stock being analyzed
-- The S&P 500 (`SPX500`) as the market benchmark
+| File | What it is |
+|---|---|
+| `standardized_fixed.ipynb` | **Canonical analysis.** Functions, assertions, skip reporting, proper ET timezone handling, null construction. Start here. |
+| `toy_implementation.ipynb` | **Archived v1 exploration.** Kept to show iteration, not for its results: it has known event-alignment and timezone issues that the standardized notebook was written to fix. Do not cite numbers from it. |
+| `LICENSE` | Apache-2.0 |
 
-Beta is calculated using the covariance between stock returns and market returns divided by the variance of market returns:
+## Reproducibility status
 
-\[
-\beta_i =
-\frac{\operatorname{Cov}(R_i,R_m)}
-{\operatorname{Var}(R_m)}
-\]
+Honest status: **not currently reproducible from a fresh clone.** The intraday data is not in the repo (the notebook loads parquet files from local/Colab paths), the data provider isn't documented, and there's no pinned `requirements.txt` yet. To reproduce you'd need 30-second bars for the 8 tickers + SPX500 covering the event and estimation windows, then point the loading cell at them. Packaging this properly — data-acquisition script or sample dataset, pinned dependencies, core functions extracted into a tested module — is on the roadmap above; I'd rather say that plainly than imply a one-click rerun that doesn't exist.
 
-where:
+## Skills demonstrated
 
-- \(R_i\) = return of stock \(i\)
-- \(R_m\) = S&P 500 return
-- \(\beta_i\) = estimated market sensitivity of stock \(i\)
-
-This produces an event-specific beta that is subsequently used to calculate beta-adjusted abnormal returns.
-
----
-
-## 4. Cumulative Abnormal Returns
-
-The primary measure used to evaluate the market response to an information event is **Cumulative Abnormal Return (CAR)**.
-
-Two approaches are used to calculate abnormal returns.
-
-### 4.1 Mean-Adjusted CAR
-
-The first approach uses the historical mean return of the stock as the benchmark for its expected return.
-
-The abnormal return is therefore defined as the difference between the observed return and the stock's expected/mean return:
-
-\[
-AR_t = R_t - E[R_t]
-\]
-
-The abnormal returns are then accumulated over the event window:
-
-\[
-CAR_{[t_1,t_2]}
-=
-\sum_{t=t_1}^{t_2} AR_t
-\]
-
-This provides a measure of how much the stock deviated from its normal return behavior around the event.
-
-### 4.2 Beta-Adjusted CAR
-
-The second approach explicitly accounts for the stock's exposure to the broader market.
-
-Using the previously estimated beta, the market component of the stock's return is removed to obtain an abnormal return:
-
-\[
-AR_t =
-R_{i,t} - \beta_i R_{m,t}
-\]
-
-where:
-
-- \(R_{i,t}\) = stock return at time \(t\)
-- \(R_{m,t}\) = S&P 500 return at time \(t\)
-- \(\beta_i\) = beta estimated from the pre-event window
-
-The abnormal returns are then accumulated:
-
-\[
-CAR_{[t_1,t_2]}
-=
-\sum_{t=t_1}^{t_2} AR_t
-\]
-
-The beta-adjusted approach therefore attempts to isolate the component of the stock's price movement that cannot be explained by its normal sensitivity to the market.
+Intraday event-study design · abnormal-return methodology (mean- and beta-adjusted CAR) · no-lookahead estimation windows · non-event null construction · intraday timezone/session handling · pandas / NumPy / matplotlib · honest null-result reporting
 
 ---
 
-## 5. Event CAR
-
-For each information event, the model calculates CAR over the defined event window.
-
-The event window captures the price behavior immediately surrounding the release of the information.
-
-The resulting CAR is stored as a time series, allowing the model to examine not only the final cumulative response but also **how the response develops through time**.
-
-This produces an individual CAR path for every event.
-
----
-
-## 6. Non-Event CAR Benchmark
-
-To determine whether the observed price movement around an information event is unusual, the model also constructs **non-event CAR paths**.
-
-The purpose of the non-event benchmark is to establish what a comparable period of market behavior looks like in the absence of the information event.
-
-Event CARs can then be compared against these non-event CARs to determine whether the observed response appears distinct from normal price fluctuations.
-
-This comparison is particularly important because a positive or negative CAR by itself does not necessarily imply that the information event caused the observed movement.
-
----
-
-## 7. CAR Path Visualization
-
-For each event, the model plots the cumulative abnormal return through the event window.
-
-These plots allow the analysis to examine:
-
-- The direction of the price response
-- The magnitude of the response
-- The speed at which information is incorporated into prices
-- Whether the response occurs immediately or gradually
-- Whether the initial response reverses
-- Whether abnormal returns persist after the information release
-
-Both **mean-adjusted** and **beta-adjusted** CAR paths are examined.
-
----
-
-## 8. Aggregation by Event Type
-
-After calculating CAR for individual events, events are grouped according to their information type.
-
-For the FOMC dataset, events are categorized into:
-
-- **Rate hikes**
-- **Rate holds**
-- **Rate cuts**
-
-CAR paths are then averaged within each category.
-
-This produces an **average CAR trajectory** for each type of monetary-policy event.
-
-The aggregated analysis allows the model to identify systematic differences in how markets respond to different forms of information rather than relying exclusively on individual event observations.
-
----
-
-## 9. Market-Adjusted vs. Beta-Adjusted Analysis
-
-The model compares the two abnormal-return methodologies directly.
-
-For each event category, the analysis plots:
-
-- Mean-adjusted CAR
-- Beta-adjusted CAR
-- Non-event CAR
-
-This allows the robustness of the observed information-response pattern to be examined under different definitions of expected return.
-
-If similar patterns appear under both adjustment methodologies, the observed response provides stronger evidence of a systematic relationship between the information event and subsequent price behavior.
-
----
-
-## 10. Overall Analytical Pipeline
-
-The complete process can therefore be summarized as:
-
-**Information Event**
-
-↓
-
-**30-Day Pre-Event Estimation Window**
-
-↓
-
-**Stock & S&P 500 Returns**
-
-↓
-
-**Beta Estimation**
-
-↓
-
-**Event-Window Returns**
-
-↓
-
-**Abnormal Return Calculation**
-
-↓
-
-**Mean-Adjusted / Beta-Adjusted CAR**
-
-↓
-
-**Non-Event CAR Benchmark**
-
-↓
-
-**Individual Event CAR Paths**
-
-↓
-
-**Aggregation by Event Type**
-
-↓
-
-**Comparison of Event vs. Non-Event CAR**
-
-↓
-
-**Analysis of Information Diffusion into Prices**
-
----
-
-## 11. Objective
-
-The objective of the model is not simply to determine whether an information event is associated with a positive or negative return.
-
-Instead, the analysis aims to investigate the **dynamics of information diffusion into prices**:
-
-> How quickly, strongly, and persistently does new information become incorporated into security prices, and does this response differ across different types of information events?
-
-The event-level CAR paths and their aggregated counterparts provide the primary framework for answering this question.
+*Part of a series of market-microstructure and quant-research projects — see also my Hawkes-process order-flow implementation and DDPM VaR work on [my GitHub profile](https://github.com/dhanwariagarvit21).*
